@@ -250,7 +250,7 @@ account.onclick=async()=>{
 function home(){if(!busy&&(!editing||confirm('离开编辑页并放弃未保存的内容？'))){editing=false;render();scrollTo(0,0)}}
 window.onbeforeunload=e=>{if(editing){e.preventDefault();e.returnValue=true}}
 function stage(r){return r.done?1:r.attempted?2:3}
-const labels=['全部','已完成','未登顶','计划中']
+const labels=['全部','已完成','中途下撤','计划中']
 const number=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2})
 const duration=(h,full=false)=>{
  const mins=Math.round(Number(h)*60),a=Math.floor(mins/60),b=mins%60
@@ -272,14 +272,14 @@ function stats(r,detail=false){
  return '<div class="stats">'+values.map(([icon,v,t])=>'<span title="'+t+'">'+ic(icon)+(r.attempted&&icon==='mount'?'下撤 ':'')+v+'</span>').join('<i></i>')+'</div>'
 }
 function render(){
- const a=rows.map(current),done=a.filter(r=>r.done),n=done.length,p=a.length?Math.round(n/a.length*100):0
+ const a=rows.map(current),walked=a.filter(r=>r.done||r.attempted),done=a.filter(r=>r.done),n=done.length,p=a.length?Math.round(n/a.length*100):0
  account.textContent=preview?'本机预览':admin?'退出管理':'管理员登录'
- main.innerHTML=`<section class="hero"><div class="wrap"><strong>HIKING JOURNAL</strong><h1>我的徒步足迹</h1>${metrics([['mount','完成路线',n,'条'],['path','累计里程',sum(done,'km'),'km'],['up','累计爬升',sum(done,'gain'),'m'],['clock','徒步时长',duration(sum(done,'hours')),'']])}</div></section>
+ main.innerHTML=`<section class="hero"><div class="wrap"><strong>HIKING JOURNAL</strong><h1>我的徒步足迹</h1>${metrics([['mount','完成路线',n,'条'],['path','累计里程',sum(walked,'km'),'km'],['up','累计爬升',sum(walked,'gain'),'m'],['clock','徒步时长',duration(sum(done,'hours')),'']])}</div></section>
  <section class="wrap content"><div class="row top"><h2>${ic('cup')}路线成就</h2><div class="progress">${n} / ${a.length} 已解锁<meter min="0" max="100" value="${p}"></meter><em>${p}%</em></div>${admin?'<button class="primary" onclick="edit()">＋ 添加路线</button>':''}</div>
  ${preview?'<p>离线预览 · 修改仅保存到本机</p>':''}
  <div class="row tools">${labels.map((t,i)=>`<button class="${filter===i?'selected':''}" aria-pressed="${filter===i}" onclick="filter=${i};render()">${t} <span>${i?a.filter(r=>stage(r)===i).length:a.length}</span></button>`).join('')}<div class="view">${['grid','list'].map((k,i)=>`<button title="${i?'列表':'网格'}" class="${i===+list?'chosen':''}" onclick="list=${!!i};render()">${ic(k)}</button>`).join('')}</div></div>
  <div class="cards ${list?'list':''}">${a.map((r,i)=>filter&&filter!==stage(r)?'':`<button class="card ${r.done?'':r.attempted?'attempt':'pending'}" onclick="detail(${i})"><div class="photo"><img src="${covers[r.cover]||covers[0]}" alt=""><small>${ic(r.done?'cup':r.attempted?'mount':'lock')}${labels[stage(r)]}${r.published?'':' · 草稿'}</small></div><div class="info"><h3>${esc(r.name)}</h3><small>${ic('pin')}${esc(r.place)}</small>${stats(r)}<small class="date">${when(r)}${stage(r)===3?'<span>预估</span>':''}</small></div></button>`).join('')||'<p>还没有路线</p>'}</div>
- <p class="caption">统计仅含已完成路线。计划数据为参考值，封面均为 AI 插画。</p></section>`
+ <p class="caption">累计里程和爬升包含中途下撤的已记录路段。计划数据为参考值。</p></section>`
 }
 
 const getRow=i=>db?result(db.from('routes').select('*').eq('id',rows[i].id).single()):rows[i]
@@ -330,8 +330,8 @@ async function edit(i=-1){
  <h1>${i<0?'添加路线':'编辑路线'}</h1>
  <div class="columns"><div>
  <article><h3>路线信息</h3><div class="pair">${field('name','路线名称','text','required maxlength="80"')}${field('place','地点','text','required maxlength="100"')}</div>
- <label>路线状态<select name="state"><option value="plan">计划中</option><option value="done" ${r.done?'selected':''}>已完成</option><option value="attempt" ${r.attempted?'selected':''}>未登顶</option></select></label><div class="pair">${field('trip_days','行程天数','number','min="1" max="999"')}${field('high_m','最高或下撤海拔 · m','number','min="-500" max="9000" step="0.1"')}</div></article>
- <article id="actual">${group('actual','实际全程数据')}<p id="attemptHint">未登顶可留空未知总量，单日数据请写进手记。</p>${field('actual_loss','累计下降 · m','number','min="0"')}${field('finished','完成或下撤日期','date',`max="${new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}"`)}${area('story','徒步手记','沿途风景、路况和感受')}</article>
+ <label>路线状态<select name="state"><option value="plan">计划中</option><option value="done" ${r.done?'selected':''}>已完成</option><option value="attempt" ${r.attempted?'selected':''}>中途下撤</option></select></label><div class="pair">${field('trip_days','行程天数','number','min="1" max="999"')}${field('high_m','最高或下撤海拔 · m','number','min="-500" max="9000" step="0.1"')}</div></article>
+ <article id="actual">${group('actual','实际记录')}<p id="attemptHint">中途下撤可填已记录的距离与爬升，未知项留空。请在手记注明记录范围。</p>${field('actual_loss','累计下降 · m','number','min="0"')}${field('finished','完成或下撤日期','date',`max="${new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}"`)}${area('story','徒步手记','沿途风景、路况和感受')}</article>
  <article>${group('expected','路线预估')}<p>爬升未知可留空，已填行程天数时可省略预估小时数。计划时间选月份或具体日期，填写一项即可。</p><div class="pair">${field('target_month','计划月份','month','pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="YYYY-MM"')}${field('target_date','计划日期','date')}</div>${area('plans','其他计划','分段行程、交通安排、补给、装备清单…')}</article>
  </div><aside><article><h3>路线封面</h3><div class="gallery">${covers.map((s,j)=>`<label><input name="cover" type="radio" value="${j}" ${(r.cover??0)===j?'checked':''}><img src="${s}" alt="">${coverNames[j]}</label>`).join('')}</div></article>
  <article><h3>沿途照片</h3><p>最多 9 张，自动压缩。点击缩略图移除。</p><div id="gallery" class="gallery">${album(picked,true)}</div><input aria-label="上传照片" id="files" type="file" multiple accept="image/jpeg,image/png,image/webp"></article>
