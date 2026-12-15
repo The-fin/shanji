@@ -235,6 +235,8 @@ header .wrap{gap:8px}nav{gap:14px}
 #add-lift:hover{background:#b4ed6512}
 .work-duration{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
 #time-hint{font-size:14px;line-height:42px;color:var(--muted)}
+#time-hint:empty{display:none}
+.work-duration:has([name=load]) #time-hint{grid-column:1/-1;line-height:1.4;margin-top:-5px;font-size:12px}
 .work-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:13px 0;background:#72caff0a;border-radius:10px;border:1px solid #72caff30;color:#c6d4dd;font-size:13px}
 .work-summary>span{padding:0 15px;overflow-wrap:anywhere}
 .work-summary>span+span{border-left:1px solid #72caff36}
@@ -338,7 +340,7 @@ function drawWeek(){
  <section class="wrap content train"><div class="row"><h2>${ic('activity')}训练日历</h2>${admin?'<button class="primary" onclick="workout(week===monday(today())?today():week)">＋ 记录训练</button>':''}</div>
  <div class="row weeknav"><button aria-label="上一周" onclick="loadWeek(shift(week,-7))">‹</button><span>${week} 至 ${shift(week,6)}</span><button aria-label="下一周" onclick="loadWeek(shift(week,7))">›</button><button onclick="loadWeek(today())">本周</button><input type="date" aria-label="跳转日期" value="${week}" min="1900-01-01" max="9998-12-31" onchange="if(this.validity.valid)loadWeek(this.value)"></div>
  <div class="days">${Array.from('一二三四五六日',(s,i)=>{
- const d=shift(week,i),items=logs.map((l,j)=>l.day===d?`<button class="log c${l.kind}" onclick="workout('${d}',${j})">${esc(l.title)}<br>${l.minutes} 分钟${l.published?'':' · 草稿'}</button>`:'').join('')
+ const d=shift(week,i),items=logs.map((l,j)=>l.day===d?`<button class="log c${l.kind}" onclick="workout('${d}',${j})">${esc(workoutTitle(l))}<br>${l.minutes} 分钟${l.published?'':' · 草稿'}</button>`:'').join('')
  return `<article class="${d===today()?'today':''}"><div class="row"><span>周${s}　${d.slice(5).replace('-','/')}</span>${admin?`<button aria-label="记录 ${d}" onclick="workout('${d}')">＋</button>`:''}</div>${items||'<p>—</p>'}</article>`
  }).join('')}</div>
  <p>${a.length?'':admin?'本周暂无记录，点击日期旁的 ＋ 补录。':'本周暂无公开训练。'}${preview?' 本机预览，不同步到云端。':admin?' 统计含草稿。':''}</p>
@@ -350,7 +352,12 @@ function drawWeek(){
 // Keep the existing training table and readable titles. A multi-exercise session
 // stores a counted, round-trippable list before the user's free-form note.
 const liftText=a=>`${a.action} · ${a.weight} kg × ${a.sets} 组 × ${a.reps} 次`
-const cardioText=a=>`坡度 ${a.grade}% · 速度 ${a.speed} km/h`
+const cardioText=a=>`坡度 ${a.grade}% · 平均速度 ${a.speed} km/h${a.load==null?'':' · 负重 '+a.load+' kg'}`
+function workoutTitle(l){
+ if(l.kind!==1)return l.title
+ const a=readWorkout(l)
+ return a.legacy?l.title:cardioText(a)
+}
 function cardioEstimate(grade,speed,minutes){
  const km=speed*minutes/60
  // Round only the final values. Grade is a percentage, not an angle.
@@ -373,10 +380,11 @@ function readWorkout(l){
  if(kind===2)return {route:title,km:l.km,gain:l.gain,notes}
  if(kind===3&&title===kinds[3]&&!l.km&&!l.gain)return {notes}
  if(kind===1){
-  const match=/^坡度 (\d+(?:\.\d+)?)% · 速度 (\d+(?:\.\d+)?) km\/h$/.exec(title)
+  const match=/^坡度 (\d+(?:\.\d{1,2})?)% · (平均)?速度 (\d+(?:\.\d{1,2})?) km\/h(?: · 负重 (\d+(?:\.\d{1,2})?) kg)?$/.exec(title)
   if(match){
-   const grade=+match[1],speed=+match[2],c=cardioEstimate(grade,speed,l.minutes)
-   if(speed>0&&speed<=999&&grade<=999&&cardioText({grade,speed})===title&&c.km===l.km&&c.gain===l.gain)return {grade,speed,notes}
+   const grade=+match[1],speed=+match[3],load=match[4]==null?null:+match[4],c=cardioEstimate(grade,speed,l.minutes)
+   const expected=match[2]?cardioText({grade,speed,load}):`坡度 ${grade}% · 速度 ${speed} km/h`
+   if(speed>0&&speed<=999&&grade<=999&&(load==null||load<=9999)&&expected===title&&c.km===l.km&&c.gain===l.gain)return {grade,speed,load,notes}
   }
  }
  if(kind===0&&!l.km&&!l.gain){
@@ -400,7 +408,7 @@ function workoutDetails(l){
  let content=''
  if(a.legacy)content=`<p>${esc(l.title)}</p>`+metrics(l.km,l.gain)
  else if(l.kind===0)content=a.moves.map(m=>`<div class="lift-view"><strong>${esc(m.action)}</strong><span>${m.weight} kg × ${m.sets} 组 × ${m.reps} 次</span></div>`).join('')
- else if(l.kind===1)content=`<p>${esc(l.title)}</p>`+metrics(l.km,l.gain,true)
+ else if(l.kind===1)content=`<p>${esc(cardioText(a))}</p>`+metrics(l.km,l.gain,true)
  else if(l.kind===2)content=`<p>${esc(a.route)}</p>`+metrics(l.km,l.gain)
  pop(kinds[l.kind],`<div class="work-detail"><p>${esc(l.day)}　·　${t}</p>${content}${a.notes?`<p class="work-notes">${esc(a.notes)}</p>`:''}</div>`)
 }
@@ -420,7 +428,7 @@ function workout(day,i){
  <div class="work-duration">${num('minutes','<span id="time-label">训练时长</span>',l.minutes,'分钟','required min="1" max="1440" placeholder="0"')}<span id="time-hint"></span></div>
  <div id="estimate" hidden>
   <div class="work-summary" aria-live="polite"><span>估算里程 <b><output id="distance">—</output> km</b></span><span>理论爬升 <b><output id="ascent">—</output> m</b></span></div>
-  <div class="work-tip">按未取整的里程（米）× 坡度百分比估算爬升。</div>
+  <div class="work-tip">里程按平均速度和时间估算，理论爬升按里程（米）× 坡度百分比计算。负重仅作记录。</div>
  </div>
  <label class="work-memo">训练笔记 <span>选填</span><textarea name="notes" rows="2" maxlength="1500" placeholder="记录感受或补充细节">${esc(saved.notes)}</textarea></label>
  <label class="work-share"><input type="checkbox" name="published" ${l.published?'checked':''}>公开这次训练和笔记</label>
@@ -431,6 +439,10 @@ function workout(day,i){
  const amount=(k,root)=>byName(k,root).valueAsNumber
  const legacy=()=>kind()===l.kind&&saved.legacy
  const warn=msg=>{status.textContent=msg}
+ // Keep blank (unrecorded) distinct from 0 kg, and detach the field for other types.
+ const loadField=document.createElement('template')
+ loadField.innerHTML=num('load','负重',saved.load,'kg','min="0" max="9999" step="0.01" placeholder="选填"',true)
+ const pack=loadField.content.firstElementChild
  function addMove(panel,m={},focus=false){
   const group=document.createElement('div')
   group.className='lift'
@@ -457,7 +469,7 @@ function workout(day,i){
   }else if(k===1){
    panel.innerHTML=pair(
     num('grade','坡度',a.grade,'%','required min="0" max="999" step="0.01" placeholder="例如 10"',true),
-    num('speed','速度',a.speed,'km/h','required min="0.01" max="999" step="0.01" placeholder="例如 5"',true))
+    num('speed','平均速度',a.speed,'km/h','required min="0.01" max="999" step="0.01" placeholder="例如 5"',true))
   }else if(k===2){
    panel.innerHTML=field('route','路线',a.route,'required maxlength="80" placeholder="例如 银梅塘茶"')+distances(a)
   }
@@ -486,6 +498,8 @@ function workout(day,i){
   fields.replaceChildren(panels.get(k))
   $('#time-label').textContent=['总时长','时间','用时','时长'][k]
   $('#estimate').hidden=k!==1||legacy()
+  if(k===1&&!legacy())$('#time-hint').before(pack)
+  else pack.remove()
   update()
  }
  f.elements.kind.onchange=changeType
@@ -505,8 +519,9 @@ function workout(day,i){
    Object.assign(v,strengthText(moves,v.notes))
   }else if(k===1){
    const data=estimate()
-   if(!data)return warn('请检查坡度、速度和时间。')
-   v.title=cardioText({grade:amount('grade'),speed:amount('speed')})
+   if(!data)return warn('请检查坡度、平均速度和时间。')
+   const load=byName('load').value===''?null:amount('load')
+   v.title=cardioText({grade:amount('grade'),speed:amount('speed'),load})
    Object.assign(v,data)
   }else if(k===2){
    v.title=byName('route').value.trim();v.km=amount('km');v.gain=amount('gain')
