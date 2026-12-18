@@ -543,12 +543,19 @@ function chartBars(groups,daily){
  }).join('')
 }
 const trainingUnits={minutes:'分钟',km:'km',gain:'m'}
+function trainingAmount(items,k){
+ const total=sum(items,metric)
+ const measured=total+' '+trainingUnits[metric]
+ if(k!==3)return measured
+ const count=items.length+' 次'
+ return total?count+' · '+measured:count
+}
 function selectTrainingDay(d,btn){
  const rows=logs.filter(l=>l.day===d)
  document.querySelectorAll('.daily-bars button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)))
  const parts=kinds.map((type,k)=>{
   const items=rows.filter(l=>l.kind===k)
-  return items.length?`<span class="c${k}">${type} ${sum(items,metric)} ${trainingUnits[metric]}</span>`:''
+  return items.length?`<span class="c${k}">${type} ${trainingAmount(items,k)}</span>`:''
  }).join('')
  $('#day-breakdown').innerHTML=`<span>${d.slice(5).replace('-','/')} · ${rows.length?rows.length+' 次训练':'无训练记录'}</span>${parts}`
 }
@@ -574,7 +581,7 @@ function trendsView(weeks){
  })
  const options=Object.entries({minutes:'时长 · 分钟',km:'里程 · km',gain:'爬升 · m'}).map(([k,v])=>`<option value="${k}" ${metric===k?'selected':''}>${v}</option>`).join('')
  return `<section class="trends"><div class="row"><h2>${ic('activity')}训练趋势</h2><select aria-label="趋势指标" onchange="metric=this.value;refreshTrends()">${options}</select></div>
- <div class="legend">${kinds.map((t,k)=>`<span class="c${k}">● ${t}　${sum(selected.filter(l=>l.kind===k),metric)} ${trainingUnits[metric]}</span>`).join('')}</div>
+ <div class="legend">${kinds.map((t,k)=>`<span class="c${k}">● ${t}　${trainingAmount(selected.filter(l=>l.kind===k),k)}</span>`).join('')}</div>
  <div class="trend-grid">
  <section class="trend-box"><h3>本周趋势</h3><div class="bars daily-bars">${chartBars(days,true)}</div><p id="day-breakdown" aria-live="polite">点击某一天，查看各类训练量。</p></section>
  <section class="trend-box"><h3>八周趋势</h3><div class="bars weekly-bars">${chartBars(weeks,false)}</div><p>每根柱子代表一周，点击可切换到对应周。</p></section>
@@ -591,7 +598,7 @@ function drawWeek(){
  <section class="wrap content train"><div class="row"><h2>${ic('activity')}训练日历</h2>${admin?'<button class="primary" onclick="workout(week===monday(today())?today():week)">＋ 记录训练</button>':''}</div>
  <div class="row weeknav"><button aria-label="上一周" onclick="loadWeek(shift(week,-7))">‹</button><span>${week} 至 ${shift(week,6)}</span><button aria-label="下一周" onclick="loadWeek(shift(week,7))">›</button><button onclick="loadWeek(today())">本周</button><input type="date" aria-label="跳转日期" value="${week}" min="1900-01-01" max="9998-12-31" onchange="if(this.validity.valid)loadWeek(this.value)"></div>
  <div class="days">${Array.from('一二三四五六日',(s,i)=>{
- const d=shift(week,i),items=calendar.map(({l,j})=>l.day===d?`<button class="log c${l.kind}" onclick="workout('${d}',${j})">${esc(workoutTitle(l))}<br>${l.minutes} 分钟${l.published?'':' · 草稿'}</button>`:'').join('')
+ const d=shift(week,i),items=calendar.map(({l,j})=>l.day===d?`<button class="log c${l.kind}" onclick="workout('${d}',${j})">${esc(workoutTitle(l))}<br>${workoutTime(l)}${l.published?'':' · 草稿'}</button>`:'').join('')
  return `<article class="${d===today()?'today':''}"><div class="row"><span>周${s}　${d.slice(5).replace('-','/')}</span>${admin?`<button aria-label="记录 ${d}" onclick="workout('${d}')">＋</button>`:''}</div>${items||'<p>—</p>'}</article>`
  }).join('')}</div>
  <p>${a.length?'':admin?'本周暂无记录，点击日期旁的 ＋ 补录。':'本周暂无公开训练。'}${preview?' 本机预览，不同步到云端。':admin?' 统计含草稿。':''}</p>
@@ -603,6 +610,9 @@ function drawWeek(){
 // stores a counted, round-trippable list before the user's free-form note.
 const liftText=a=>`${a.action} · ${a.weight} kg × ${a.sets} 组 × ${a.reps} 次`
 const cardioText=a=>`坡度 ${a.grade}% · 平均速度 ${a.speed} km/h${a.load==null?'':' · 负重 '+a.load+' kg'}`
+function workoutTime(l){
+ return l.minutes==null?'已打卡':l.minutes+' 分钟'
+}
 function workoutTitle(l){
  if(l.kind!==1)return l.title
  const a=readWorkout(l)
@@ -661,7 +671,7 @@ function readWorkout(l){
  return {legacy:true,title,notes,km:l.km,gain:l.gain}
 }
 function workoutDetails(l){
- const a=readWorkout(l),t=`${l.minutes} 分钟`
+ const a=readWorkout(l),t=workoutTime(l)
  const metrics=(km,gain,estimate=false)=>`<div class="work-summary"><span>里程 <b>${km} km</b></span><span>${estimate?'理论爬升':'累计爬升'} <b>${gain} m</b></span></div>`
  let content=''
  if(a.legacy)content=`<p>${esc(l.title)}</p>`+metrics(l.km,l.gain)
@@ -689,7 +699,7 @@ function workout(day,i){
   <div class="work-tip" id="estimate-note"></div>
  </div>
  <label class="work-memo">训练笔记 <span>选填</span><textarea name="notes" rows="2" maxlength="1500" placeholder="记录感受或补充细节">${esc(saved.notes)}</textarea></label>
- <label class="work-share"><input type="checkbox" name="published" ${l.published?'checked':''}>公开这次训练和笔记</label>
+ <label class="work-share"><input type="checkbox" name="published" ${l.published?'checked':''}><span id="share-label">公开这次训练和笔记</span></label>
  <p id="work-status" role="status"></p>
  <div class="row work-actions">${l.id?'<button type="button" id="removeLog">删除训练</button>':''}<button class="primary" type="submit">保存训练</button></div></form>`)
  const f=$('#exercise'),fields=$('#work-fields'),status=$('#work-status'),panels=new Map()
@@ -718,7 +728,14 @@ function workout(day,i){
  }
  function createPanel(k){
   const panel=document.createElement('div'),a=k===l.kind?saved:{}
-  if(a.legacy){
+  if(k===3){
+   if(l.id&&l.kind!==3){
+    panel.innerHTML='<div class="work-tip">保存后只保留这次打卡，原训练的内容、时长和笔记将被清除。</div>'
+   }else if(l.id&&(l.minutes!=null||l.notes||a.legacy)){
+    const info=[l.title,workoutTime(l),l.km?l.km+' km':'',l.gain?'爬升 '+l.gain+' m':''].filter(Boolean)
+    panel.innerHTML=`<div class="work-detail work-tip">保留原记录 · ${esc(info.join(' · '))}${l.notes?`<p class="work-notes">${esc(l.notes)}</p>`:''}</div>`
+   }else panel.innerHTML='<div class="work-tip">只记一次拉伸恢复，不计入训练时长。</div>'
+  }else if(a.legacy){
    panel.innerHTML=`<div class="work-tip">这条记录沿用原表单，保留手填的内容与数据。</div>${field('title','原训练内容',a.title,'required maxlength="80"')}${distances(a,true)}`
   }else if(k===0){
    panel.innerHTML='<div class="lifts"></div><button type="button" id="add-lift">＋ 添加动作</button>'
@@ -758,7 +775,11 @@ function workout(day,i){
   const k=kind()
   if(!panels.has(k))panels.set(k,createPanel(k))
   fields.replaceChildren(panels.get(k))
-  $('#time-label').textContent=['总时长','时间','用时','时长'][k]
+  const recovery=k===3
+  $('.work-duration').hidden=$('.work-memo').hidden=recovery
+  f.elements.minutes.disabled=f.elements.notes.disabled=recovery
+  $('#share-label').textContent=recovery&&!(l.kind===3&&l.notes)?'公开这次拉伸恢复':'公开这次训练和笔记'
+  $('#time-label').textContent=['总时长','时间','用时',''][k]
   $('#estimate').hidden=k!==1||legacy()
   if(k===1&&!legacy())$('#time-hint').before(pack)
   else pack.remove()
@@ -768,8 +789,13 @@ function workout(day,i){
  f.oninput=e=>{if(e.target!==f.elements.kind)update()}
  changeType()
  function values(){
-  const k=kind(),v={day:f.elements.day.value,kind:k,minutes:amount('minutes'),km:0,gain:0,
-   notes:f.elements.notes.value,published:f.elements.published.checked,revision:(l.revision||0)+1}
+  const k=kind(),v={day:f.elements.day.value,kind:k,published:f.elements.published.checked,revision:(l.revision||0)+1}
+  if(k===3){
+   // A date-only edit must not replace a historical duration, note or custom title.
+   const {title,minutes,km,gain,notes}=l.kind===3&&l.id?l:{title:kinds[3],minutes:null,km:0,gain:0,notes:''}
+   return {...v,title,minutes,km,gain,notes}
+  }
+  Object.assign(v,{minutes:amount('minutes'),km:0,gain:0,notes:f.elements.notes.value})
   if(legacy()){
    v.title=byName('title').value
    v.km=Number(byName('km').value);v.gain=Number(byName('gain').value)
@@ -787,7 +813,7 @@ function workout(day,i){
    v.km=amount('km');v.gain=data.gain
   }else if(k===2){
    v.title=byName('route').value.trim();v.km=amount('km');v.gain=amount('gain')
-  }else v.title=kinds[3]
+  }
   if(!v.title.trim())return warn(k===2?'请填写路线名称。':'请填写训练内容。')
   if(v.title.length>80)return warn('名称过长，请缩短后重试。')
   if(v.notes.length>1500)return warn('动作明细和笔记合计超出 '+(v.notes.length-1500)+' 个字符，请精简后再保存。')
