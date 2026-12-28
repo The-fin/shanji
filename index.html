@@ -149,6 +149,30 @@ dialog .stats{margin-bottom:20px}
 
 .card{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0}
 .card .info h3,dialog h2{text-wrap:balance}
+.plan-entry{display:grid;position:relative;min-width:0}
+.plan-entry .card{width:100%;min-width:0}
+.finish-route{background:#102319ed;border:1px solid #b4ed6566;border-radius:8px;color:var(--lime);padding:8px 12px;font-size:14px}
+.finish-route:hover,.finish-route:focus-visible{background:var(--lime);color:#101c11}
+.plan-entry .finish-route{position:absolute;right:12px;top:12px;font-size:12px;padding:8px 10px}
+.list .finish-route{top:auto;bottom:9px;left:6px;right:auto;width:calc(30% - 12px);max-width:120px;padding:8px 0}
+.route-actions{display:flex;gap:12px;flex-wrap:wrap}
+#finish-route{display:grid;gap:16px}
+#finish-route strong{letter-spacing:0;color:var(--lime);overflow-wrap:anywhere}
+#finish-route label,#finish-route p,#finish-route .row{margin:0}
+#finish-route label,.elapsed legend{font-size:13px;color:#c6d0d6}
+#finish-route input{min-width:0;font-size:15px}
+#finish-route input:focus{outline:1px solid var(--lime)}
+#finish-route p{font-size:13px;color:var(--muted)}
+#finish-route [role=status]{color:#ffb497;font-size:13px}
+#finish-route [role=status]:empty{display:none}
+#finish-route .row{border-top:1px solid var(--edge);padding-top:14px}
+.elapsed{padding:0;margin:0;border:0;min-width:0}
+.elapsed legend{padding:0}
+.elapsed label{position:relative;display:flex;align-items:center}
+.elapsed label span{position:absolute;right:10px;top:calc(50% + 3px);transform:translateY(-50%);color:var(--muted);font-size:12px;pointer-events:none}
+#exercise .elapsed input[type=number],#finish-route .elapsed input{padding-right:42px;appearance:textfield;-moz-appearance:textfield}
+.elapsed input::-webkit-inner-spin-button{appearance:none}
+@media(max-width:365px){.plan-entry .finish-route{font-size:11px}.route-actions{gap:8px}.route-actions .finish-route{padding:8px}}
 .list .photo img[data-cover="25"]{object-position:78% center}
 .card .info{display:flex;flex-direction:column;flex:1}
 .info>small:not(.date){margin-bottom:16px}
@@ -613,7 +637,34 @@ function drawWeek(){
 const liftText=a=>`${a.action} · ${a.weight} kg × ${a.sets} 组 × ${a.reps} 次`
 const cardioText=a=>`坡度 ${a.grade}% · 平均速度 ${a.speed} km/h${a.load==null?'':' · 负重 '+a.load+' kg'}`
 function workoutTime(l){
+ if(l.kind===2)return duration(l.minutes/60,true)
  return l.minutes==null?'已打卡':l.minutes+' 分钟'
+}
+// The training table stores minutes. Only a route completion converts the total to decimal hours.
+function elapsedFields(){
+ const field=(key,unit,max)=>`<label><input name="${key}" aria-label="用时（${unit}）" type="number" inputmode="numeric" placeholder="0" min="0" step="1" ${max}><span>${unit}</span></label>`
+ return `<fieldset class="elapsed"><legend>用时</legend><div class="pair">${field('hikeHours','小时','')}${field('hikeMinutes','分钟','max="59"')}</div></fieldset>`
+}
+function elapsedInput(form,limit=Infinity){
+ const {hikeHours:h,hikeMinutes:m}=form.elements
+ if(Number.isFinite(limit))h.max=Math.floor(limit/60)
+ function total(){
+  const n=Number(h.value)*60+Number(m.value)
+  h.setCustomValidity('')
+  m.setCustomValidity('')
+  if(h.validity.valid&&m.validity.valid){
+   if(n<1)h.setCustomValidity('请填写用时，至少 1 分钟。')
+   else if(n>limit)m.setCustomValidity('单日训练用时不能超过 24 小时。')
+  }
+  return h.validity.valid&&m.validity.valid?n:null
+ }
+ function set(n){
+  h.value=n?Math.floor(n/60):''
+  m.value=n?n%60:''
+  total()
+ }
+ h.oninput=m.oninput=total
+ return {set,total}
 }
 function workoutTitle(l){
  if(l.kind!==1)return l.title
@@ -696,6 +747,7 @@ function workout(day,i){
  ${pair(field('day','日期',day,'required min="1900-01-01" max="9998-12-31"','date'),`<label>类型<select name="kind">${kinds.map((t,k)=>`<option value="${k}" ${k===l.kind?'selected':''}>${t}</option>`).join('')}</select></label>`)}
  <div id="work-fields"></div>
  <div class="work-duration">${num('minutes','<span id="time-label">训练时长</span>',l.minutes,'分钟','required min="1" max="1440" placeholder="0"')}<span id="time-hint"></span></div>
+ ${elapsedFields()}
  <div id="estimate" hidden>
   <div class="work-summary" aria-live="polite"><span>平均速度 <b><output id="avg-speed">—</output> km/h</b></span><span>理论爬升 <b><output id="ascent">—</output> m</b></span></div>
   <div class="work-tip" id="estimate-note"></div>
@@ -705,6 +757,7 @@ function workout(day,i){
  <p id="work-status" role="status"></p>
  <div class="row work-actions">${l.id?'<button type="button" id="removeLog">删除训练</button>':''}<button class="primary" type="submit">保存训练</button></div></form>`)
  const f=$('#exercise'),fields=$('#work-fields'),status=$('#work-status'),panels=new Map()
+ const elapsed=elapsedInput(f,1440)
  const kind=()=>+f.elements.kind.value,byName=(k,root=f)=>root.querySelector(`[name="${k}"]`)
  const amount=(k,root)=>byName(k,root).valueAsNumber
  const legacy=()=>kind()===l.kind&&saved.legacy
@@ -778,8 +831,11 @@ function workout(day,i){
   if(!panels.has(k))panels.set(k,createPanel(k))
   fields.replaceChildren(panels.get(k))
   const recovery=k===3
-  $('.work-duration').hidden=$('.work-memo').hidden=recovery
-  f.elements.minutes.disabled=f.elements.notes.disabled=recovery
+  const hike=k===2
+  $('.work-memo').hidden=f.elements.notes.disabled=recovery
+  $('.work-duration').hidden=f.elements.minutes.disabled=recovery||hike
+  f.querySelector('.elapsed').hidden=f.querySelector('.elapsed').disabled=!hike
+  if(hike)elapsed.set(Number(f.elements.minutes.value))
   $('#share-label').textContent=recovery&&!(l.kind===3&&l.notes)?'公开这次拉伸恢复':'公开这次训练和笔记'
   $('#time-label').textContent=['总时长','时间','用时',''][k]
   $('#estimate').hidden=k!==1||legacy()
@@ -788,7 +844,11 @@ function workout(day,i){
   update()
  }
  f.elements.kind.onchange=changeType
- f.oninput=e=>{if(e.target!==f.elements.kind)update()}
+ f.oninput=e=>{
+  if(e.target===f.elements.kind)return
+  if(kind()===2)f.elements.minutes.value=elapsed.total()??''
+  update()
+ }
  changeType()
  function values(){
   const k=kind(),v={day:f.elements.day.value,kind:k,published:f.elements.published.checked,revision:(l.revision||0)+1}
@@ -797,7 +857,9 @@ function workout(day,i){
    const {title,minutes,km,gain,notes}=l.kind===3&&l.id?l:{title:kinds[3],minutes:null,km:0,gain:0,notes:''}
    return {...v,title,minutes,km,gain,notes}
   }
-  Object.assign(v,{minutes:amount('minutes'),km:0,gain:0,notes:f.elements.notes.value})
+  const minutes=k===2?elapsed.total():amount('minutes')
+  if(!minutes)return warn('请检查训练用时。')
+  Object.assign(v,{minutes,km:0,gain:0,notes:f.elements.notes.value})
   if(legacy()){
    v.title=byName('title').value
    v.km=Number(byName('km').value);v.gain=Number(byName('gain').value)
@@ -902,6 +964,72 @@ function stats(r,detail=false){
  [['path',r.km==null?'未记录':number(r.km)+' km','距离'],['up',r.gain==null?plan?'待核实':'未记录':number(r.gain)+' m','累计爬升'],['clock',!detail&&plan&&r.trip_days>1?r.trip_days+' 天':r.hours==null?plan?'待核实':'未记录':duration(r.hours,detail),!detail&&plan&&r.trip_days>1?'行程天数':'徒步用时']]
  return '<div class="stats">'+values.map(([icon,v,t])=>'<span title="'+t+'">'+ic(icon)+(r.attempted&&icon==='mount'?'下撤 ':'')+v+'</span>').join('<i></i>')+'</div>'
 }
+function routeCard(r,i){
+ const card=`<button data-route="${i}" class="card ${r.done?'':r.attempted?'attempt':'pending'}" onclick="detail(${i})"><div class="photo"><img src="${covers[r.cover]||covers[0]}" alt="" data-cover="${esc(r.cover)}"><small>${ic(r.done?'cup':r.attempted?'mount':'lock')}${labels[stage(r)]}${r.published?'':' · 草稿'}</small></div><div class="info"><h3>${esc(r.name)}</h3><small>${ic('pin')}${esc(r.place)}</small>${stats(r)}<small class="date">${when(r)}${stage(r)===3?'<span>预估</span>':''}</small></div></button>`
+ if(!admin||stage(r)!==3)return card
+ return `<div class="plan-entry">${card}<button class="finish-route" onclick="finishRoute(${i})" aria-label="标记为已完成 · ${esc(r.name)}">标记为已完成</button></div>`
+}
+function finishRoute(i){
+ const r=rows[i]
+ if(!admin||busy||!r||stage(r)!==3)return
+ const date=today()
+ pop('标记为已完成',`<form id="finish-route">
+  <strong>${esc(r.name)}</strong>
+  <label>完成日期<input name="finished" type="date" required max="${date}" value="${esc(r.finished||date)}"></label>
+  <div class="pair">
+   <label>实际里程 · km<input type="number" name="actual_km" inputmode="decimal" min="0.01" step="0.01" value="${esc(r.actual_km)}" required></label>
+   <label>累计爬升 · m<input type="number" name="actual_gain" inputmode="numeric" min="0" max="10000000" value="${esc(r.actual_gain)}" required></label>
+  </div>
+  ${elapsedFields()}
+  <p>保留原计划和封面。${r.published?'完成日期和实测数据将公开。':'这条路线仍为草稿，仅自己可见。'}</p>
+  <span role="status"></span>
+  <div class="row"><button type="button" onclick="modal.close()">取消</button><button class="primary">确认完成</button></div>
+ </form>`)
+ modal.scrollTop=0
+ const form=$('#finish-route'),f=form.elements,elapsed=elapsedInput(form)
+ elapsed.set(Math.round(r.actual_hours*60))
+ f.actual_km.focus({preventScroll:true})
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const minutes=elapsed.total()
+  if(!minutes||busy||!admin||stage(r)!==3)return
+  const patch={done:true,attempted:false,finished:f.finished.value,actual_km:f.actual_km.valueAsNumber,
+   actual_gain:f.actual_gain.valueAsNumber,actual_hours:Math.round(minutes*100/60)/100,revision:r.revision+1}
+  const status=form.querySelector('[role=status]')
+  function waiting(on){
+   busy=on
+   for(const el of modal.querySelectorAll('button,input'))el.disabled=on
+   modal.oncancel=on?e=>e.preventDefault():null
+  }
+  waiting(true)
+  status.textContent='正在保存…'
+  try{
+   if(preview){
+    const next=JSON.parse(localStorage.getItem(key)||'null')||rows.slice()
+    if(next[i]?.revision!==r.revision||next[i]?.id!==r.id||stage(next[i])!==3)throw {code:'PGRST116'}
+    next[i]={...next[i],...patch}
+    localStorage.setItem(key,JSON.stringify(next))
+   }else{
+    await result(db.from('routes').update(patch).eq('id',r.id).eq('revision',r.revision)
+     .eq('done',false).eq('attempted',false).select('id').single())
+   }
+  }catch(err){
+   waiting(false)
+   status.textContent=err.code==='PGRST116'?'路线已变更，请刷新页面后重试。':'未保存，请检查连接或刷新后重试。'
+   return
+  }
+  waiting(false)
+  modal.close()
+  filter=0
+  try{
+   await loadRows()
+   const index=preview?i:rows.findIndex(row=>row.id===r.id)
+   const card=main.querySelector(`[data-route="${index}"]`)
+   card?.focus({preventScroll:true})
+   card?.scrollIntoView({block:'center'})
+  }catch{location.reload()}
+ }
+}
 function render(){
  if(training)return
  const a=rows.map(current),walked=a.filter(r=>r.done||r.attempted),done=a.filter(r=>r.done),n=done.length,p=a.length?Math.round(n/a.length*100):0
@@ -910,7 +1038,7 @@ function render(){
  <section class="wrap content"><div class="row top"><h2>${ic('cup')}路线成就</h2><div class="progress">${n} / ${a.length} 已解锁<meter min="0" max="100" value="${p}"></meter><em>${p}%</em></div>${admin?'<button class="primary" onclick="edit()">＋ 添加路线</button>':''}</div>
  ${preview?'<p>离线预览 · 修改仅保存到本机</p>':''}
  <div class="row tools">${labels.map((t,i)=>`<button class="${filter===i?'selected':''}" aria-pressed="${filter===i}" onclick="filter=${i};render()">${t} <span>${i?a.filter(r=>stage(r)===i).length:a.length}</span></button>`).join('')}<div class="view">${['grid','list'].map((k,i)=>`<button title="${i?'列表':'网格'}" class="${i===+list?'chosen':''}" onclick="list=${!!i};render()">${ic(k)}</button>`).join('')}</div></div>
- ${[false,true].map(locked=>{const items=a.map((r,i)=>(stage(r)===3)!==locked||filter&&filter!==stage(r)?'':`<button class="card ${r.done?'':r.attempted?'attempt':'pending'}" onclick="detail(${i})"><div class="photo"><img src="${covers[r.cover]||covers[0]}" alt="" data-cover="${esc(r.cover)}"><small>${ic(r.done?'cup':r.attempted?'mount':'lock')}${labels[stage(r)]}${r.published?'':' · 草稿'}</small></div><div class="info"><h3>${esc(r.name)}</h3><small>${ic('pin')}${esc(r.place)}</small>${stats(r)}<small class="date">${when(r)}${stage(r)===3?'<span>预估</span>':''}</small></div></button>`).join('');return items?`<h3 class="divider ${locked?"locked":""}">${ic(locked?"lock":"path")}${locked?"未解锁":"已走过"}<span>${a.filter(r=>(stage(r)===3)===locked&&(!filter||stage(r)===filter)).length} 条</span></h3><div class="cards ${locked?"plans":"walked"} ${list?"list":""}">${items}</div>`:""}).join("")||"<p>还没有路线</p>"}
+ ${[false,true].map(locked=>{const items=a.map((r,i)=>(stage(r)===3)!==locked||filter&&filter!==stage(r)?'':routeCard(r,i)).join('');return items?`<h3 class="divider ${locked?"locked":""}">${ic(locked?"lock":"path")}${locked?"未解锁":"已走过"}<span>${a.filter(r=>(stage(r)===3)===locked&&(!filter||stage(r)===filter)).length} 条</span></h3><div class="cards ${locked?"plans":"walked"} ${list?"list":""}">${items}</div>`:""}).join("")||"<p>还没有路线</p>"}
  <p class="caption">累计里程和爬升包含中途下撤的已记录路段。计划数据为参考值。</p></section>`
 }
 
@@ -937,7 +1065,7 @@ async function detail(i){
  ${r.plans?`<h3>${plan?'行程计划':'原定计划'}</h3><p>${esc(r.plans)}</p>`:''}
  ${r.photos?.length?`<h3>沿途照片</h3><div class="gallery">${album(r.photos)}</div>`:''}
  ${references(r)}
- ${admin?`<button class="primary" onclick="edit(${i})">编辑路线</button>`:''}`)
+ ${admin?`<div class="route-actions"><button class="primary" onclick="edit(${i})">编辑路线</button>${plan?`<button class="finish-route" onclick="finishRoute(${i})">标记为已完成</button>`:''}</div>`:''}`)
  modal.scrollTop=0
  }catch{message('无法读取路线详情，请刷新重试。')}
 }
